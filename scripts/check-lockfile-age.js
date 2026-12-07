@@ -81,7 +81,7 @@ function readResolutions(path) {
 // Returns { name, version } for a registry package, null for a workspace,
 // and { source } for anything else, such as a git or tarball URL.
 function parseResolution(resolution) {
-  if (resolution.includes('@workspace:')) {
+  if (/^(@?[^@]+)@workspace:/.test(resolution)) {
     return null;
   }
   const patch = /^(@?[^@]+)@patch:(.+?)#/.exec(resolution);

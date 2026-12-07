@@ -18,7 +18,7 @@ name: Auto-merge lock file updates
 # downloaded and read as data.
 on:
   pull_request_target:
-    types: [opened, synchronize, reopened]
+    types: [opened, synchronize, reopened, labeled, unlabeled]
   schedule:
     - cron: '0 6 * * *'
   workflow_dispatch:
@@ -47,6 +47,7 @@ jobs:
       - name: Checkout base branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          ref: master
           persist-credentials: false
 
       - name: Find PRs to check
