@@ -25,19 +25,52 @@ on:
 
 permissions: {}
 
-# One run at a time per PR, and for the daily run.
-concurrency:
-  group: lockfile-automerge-${{ github.event.pull_request.number || 'scheduled' }}
-  cancel-in-progress: false
-
 jobs:
-  auto-merge:
+  # Lists the PRs to check: the event's PR, or every open bot PR for
+  # scheduled and manual runs.
+  find:
     runs-on: ubuntu-latest
     if: >
       github.repository == 'backstage/demo' && (
         github.event_name != 'pull_request_target' ||
         contains(fromJSON('["renovate[bot]", "dependabot[bot]"]'), github.event.pull_request.user.login)
       )
+    permissions:
+      pull-requests: read
+    outputs:
+      prs: ${{ steps.prs.outputs.prs }}
+    steps:
+      - name: Find PRs to check
+        id: prs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          EVENT_PR: ${{ github.event.pull_request.number }}
+        run: |
+          if [ -n "$EVENT_PR" ]; then
+            prs="[$EVENT_PR]"
+          else
+            prs=$(gh pr list --state open --limit 200 --json number,author \
+              --jq '[.[] | select(.author.login == "app/renovate" or .author.login == "app/dependabot") | .number]')
+          fi
+          echo "PRs to check: $prs"
+          echo "prs=$prs" >> "$GITHUB_OUTPUT"
+
+  # One job per PR. Every run that touches a PR, whether from a PR event or
+  # the daily run, shares that PR's concurrency group, so checks and merge
+  # actions for the same PR never overlap.
+  auto-merge:
+    needs: find
+    if: needs.find.outputs.prs != '[]' && needs.find.outputs.prs != ''
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        pr: ${{ fromJSON(needs.find.outputs.prs) }}
+    concurrency:
+      group: lockfile-automerge-${{ matrix.pr }}
+      cancel-in-progress: false
     permissions:
       contents: read
       pull-requests: read
@@ -50,29 +83,12 @@ jobs:
           ref: master
           persist-credentials: false
 
-      - name: Find PRs to check
-        id: prs
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          EVENT_PR: ${{ github.event.pull_request.number }}
-        run: |
-          if [ -n "$EVENT_PR" ]; then
-            prs="$EVENT_PR"
-          else
-            prs=$(gh pr list --state open --limit 200 --json number,author \
-              --jq '.[] | select(.author.login == "app/renovate" or .author.login == "app/dependabot") | .number' | xargs)
-          fi
-          echo "PRs to check: ${prs:-none}"
-          echo "numbers=$prs" >> "$GITHUB_OUTPUT"
-
       - name: Check each PR
         id: check
-        if: steps.prs.outputs.numbers != ''
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          PRS: ${{ steps.prs.outputs.numbers }}
+          PRS: ${{ matrix.pr }}
         run: |
           allowed=""
           blocked=""
@@ -129,7 +145,6 @@ jobs:
           echo "blocked=$blocked" >> "$GITHUB_OUTPUT"
 
       - name: Approve and enable auto-merge, or disable it
-        if: steps.prs.outputs.numbers != ''
         env:
           GH_TOKEN: ${{ secrets.GH_SERVICE_ACCOUNT_TOKEN }}
           GH_REPO: ${{ github.repository }}
