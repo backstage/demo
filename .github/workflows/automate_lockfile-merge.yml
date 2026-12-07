@@ -3,13 +3,14 @@ name: Auto-merge lock file updates
 # Approves and enables auto-merge for Renovate and Dependabot PRs that only
 # change yarn.lock. The PR still merges only once required checks pass.
 #
+# It runs on every push to a bot PR, so that auto-merge is turned off again if
+# anyone pushes other files, or if the push did not come from the bot.
+#
 # pull_request_target is used so the service account token is available for
 # bot PRs. This workflow never checks out or runs code from the PR.
 on:
   pull_request_target:
     types: [opened, synchronize, reopened]
-    paths:
-      - 'yarn.lock'
 
 permissions: {}
 
@@ -18,21 +19,27 @@ jobs:
     runs-on: ubuntu-latest
     if: >
       github.repository == 'backstage/demo' &&
-      contains(fromJSON('["renovate[bot]", "dependabot[bot]"]'), github.event.pull_request.user.login) &&
-      contains(fromJSON('["renovate[bot]", "dependabot[bot]"]'), github.actor)
+      contains(fromJSON('["renovate[bot]", "dependabot[bot]"]'), github.event.pull_request.user.login)
     steps:
       - name: Approve and enable auto-merge for yarn.lock-only PRs
         env:
           GH_TOKEN: ${{ secrets.GH_SERVICE_ACCOUNT_TOKEN }}
           GH_REPO: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          ACTOR: ${{ github.actor }}
         run: |
           files=$(gh pr view "$PR_NUMBER" --json files --jq '.files[].path')
           echo "Changed files:"
           echo "$files"
 
-          if [ "$files" != "yarn.lock" ]; then
-            echo "PR changes files other than yarn.lock, skipping"
+          if [ "$files" != "yarn.lock" ] || [ "$ACTOR" != "$PR_AUTHOR" ]; then
+            echo "Not a yarn.lock-only change pushed by $PR_AUTHOR, auto-merge not allowed"
+            auto=$(gh pr view "$PR_NUMBER" --json autoMergeRequest --jq '.autoMergeRequest != null')
+            if [ "$auto" = "true" ]; then
+              gh pr merge "$PR_NUMBER" --disable-auto
+              echo "Disabled auto-merge"
+            fi
             exit 0
           fi
 
