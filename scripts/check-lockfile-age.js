@@ -1,0 +1,159 @@
+#!/usr/bin/env node
+/*
+ * Checks that every package version a PR adds to yarn.lock is at least as old
+ * as the npmMinimalAgeGate in .yarnrc.yml. Packages matching
+ * npmPreapprovedPackages are exempt, as they are for Yarn.
+ *
+ * Usage: check-lockfile-age.js <.yarnrc.yml> <base yarn.lock> <head yarn.lock>
+ *
+ * Exits 0 if every added version is old enough, 1 if not, or if a version is
+ * resolved from anywhere other than the npm registry.
+ *
+ * Uses only Node built-ins so it can run without installing dependencies.
+ */
+const fs = require('fs');
+
+const UNITS = { ms: 1, s: 1e3, m: 60e3, h: 3600e3, d: 86400e3, w: 604800e3 };
+
+// npmMinimalAgeGate is a duration such as "3d", or a number of minutes.
+function parseDuration(value) {
+  const match = /^(\d+(?:\.\d+)?)\s*(ms|s|m|h|d|w)?$/.exec(value.trim());
+  if (!match) {
+    throw new Error(`Cannot parse npmMinimalAgeGate: ${value}`);
+  }
+  return Number(match[1]) * UNITS[match[2] ?? 'm'];
+}
+
+function unquote(value) {
+  return value.trim().replace(/^(['"])(.*)\1$/, '$2');
+}
+
+// Reads the two settings we need without a YAML dependency.
+function readYarnrc(path) {
+  const lines = fs.readFileSync(path, 'utf8').split('\n');
+  let minAgeMs = 0;
+  const preapproved = [];
+  for (let i = 0; i < lines.length; i++) {
+    const gate = /^npmMinimalAgeGate:\s*(.+)$/.exec(lines[i]);
+    if (gate) {
+      minAgeMs = parseDuration(unquote(gate[1]));
+    }
+    if (/^npmPreapprovedPackages:\s*$/.test(lines[i])) {
+      while (/^\s+-\s+/.test(lines[i + 1] ?? '')) {
+        preapproved.push(unquote(lines[++i].replace(/^\s+-\s+/, '')));
+      }
+    }
+  }
+  return { minAgeMs, preapproved };
+}
+
+// Name patterns such as '@backstage/*'. Entries with a version range, like
+// 'foo@^1.0.0', are not supported and so exempt nothing.
+function isPreapproved(name, patterns) {
+  return patterns.some(pattern => {
+    if (pattern.lastIndexOf('@') > 0) {
+      return false;
+    }
+    const regex = pattern
+      .split('*')
+      .map(part => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&'))
+      .join('.*');
+    return new RegExp(`^${regex}$`).test(name);
+  });
+}
+
+function readResolutions(path) {
+  const resolutions = new Set();
+  for (const line of fs.readFileSync(path, 'utf8').split('\n')) {
+    const match = /^\s+resolution:\s+"(.+)"$/.exec(line);
+    if (match) {
+      resolutions.add(match[1]);
+    }
+  }
+  return resolutions;
+}
+
+// Returns { name, version } for a registry package, null for a workspace,
+// and { source } for anything else, such as a git or tarball URL.
+function parseResolution(resolution) {
+  if (resolution.includes('@workspace:')) {
+    return null;
+  }
+  const patch = /^(@?[^@]+)@patch:(.+?)#/.exec(resolution);
+  if (patch) {
+    return parseResolution(decodeURIComponent(patch[2]));
+  }
+  const npm = /^(@?[^@]+)@npm:(.+)$/.exec(resolution);
+  if (npm) {
+    return { name: npm[1], version: npm[2] };
+  }
+  return { source: resolution };
+}
+
+async function getPublishTimes(name) {
+  const url = `https://registry.npmjs.org/${name.replace('/', '%2f')}`;
+  const response = await fetch(url);
+  if (!response.ok) {
+    throw new Error(`${url} returned ${response.status}`);
+  }
+  return (await response.json()).time ?? {};
+}
+
+async function main() {
+  const [yarnrcPath, basePath, headPath] = process.argv.slice(2);
+  if (!headPath) {
+    throw new Error(
+      'Usage: check-lockfile-age.js <.yarnrc.yml> <base yarn.lock> <head yarn.lock>',
+    );
+  }
+
+  const { minAgeMs, preapproved } = readYarnrc(yarnrcPath);
+  const base = readResolutions(basePath);
+  const added = [...readResolutions(headPath)].filter(r => !base.has(r));
+  console.log(
+    `Minimum age ${minAgeMs / UNITS.h}h, ${added.length} new resolutions`,
+  );
+
+  const problems = [];
+  const toCheck = new Map();
+  for (const resolution of added) {
+    const parsed = parseResolution(resolution);
+    if (!parsed) {
+      continue;
+    }
+    if (parsed.source) {
+      problems.push(`${parsed.source}: not from the npm registry`);
+    } else if (!isPreapproved(parsed.name, preapproved)) {
+      const versions = toCheck.get(parsed.name) ?? [];
+      toCheck.set(parsed.name, [...versions, parsed.version]);
+    }
+  }
+
+  const now = Date.now();
+  for (const [name, versions] of toCheck) {
+    const times = await getPublishTimes(name);
+    for (const version of versions) {
+      const published = Date.parse(times[version]);
+      if (Number.isNaN(published)) {
+        problems.push(`${name}@${version}: no publish time found`);
+      } else if (now - published < minAgeMs) {
+        const hours = ((now - published) / UNITS.h).toFixed(1);
+        problems.push(`${name}@${version}: published ${hours}h ago`);
+      } else {
+        console.log(`ok ${name}@${version}`);
+      }
+    }
+  }
+
+  if (problems.length) {
+    console.log('\nNot old enough to auto-merge:');
+    problems.forEach(p => console.log(`  ${p}`));
+    process.exit(1);
+  }
+  console.log('\nAll new versions meet the minimum age');
+}
+
+main().catch(error => {
+  console.error(error.stack);
+  process.exit(1);
+});
