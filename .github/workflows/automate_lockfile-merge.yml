@@ -1,98 +1,163 @@
 name: Auto-merge lock file updates
 
-# Approves and enables auto-merge for Renovate and Dependabot PRs that only
-# change yarn.lock, when every package version they add is at least as old as
-# npmMinimalAgeGate in .yarnrc.yml. The PR still merges only once required
-# checks pass.
+# Approves and enables auto-merge for Renovate and Dependabot PRs when:
+# - the PR only changes yarn.lock
+# - every commit is authored by the bot and signed by GitHub, so nobody else
+#   has pushed to it
+# - every package version it adds is at least as old as npmMinimalAgeGate in
+#   .yarnrc.yml
+# - it does not have the do-not-automerge label
+# Otherwise auto-merge is turned off and the PR is left for a human review.
+# The PR still merges only once required checks pass.
 #
-# It runs on every push to a bot PR, so that auto-merge is turned off again if
-# anyone pushes other files, or if the push did not come from the bot.
+# It runs on every push to a bot PR, and daily for all open bot PRs, so a PR
+# that was too new when it was opened is picked up once it is old enough.
 #
 # pull_request_target is used so the service account token is available for
-# bot PRs. Only the base branch is checked out and run; the PR's yarn.lock is
+# bot PRs. Only the base branch is checked out and run; each PR's yarn.lock is
 # downloaded and read as data.
 on:
   pull_request_target:
     types: [opened, synchronize, reopened]
+  schedule:
+    - cron: '0 6 * * *'
+  workflow_dispatch:
 
 permissions: {}
+
+# One run at a time per PR, and for the daily run.
+concurrency:
+  group: lockfile-automerge-${{ github.event.pull_request.number || 'scheduled' }}
+  cancel-in-progress: false
 
 jobs:
   auto-merge:
     runs-on: ubuntu-latest
     if: >
-      github.repository == 'backstage/demo' &&
-      contains(fromJSON('["renovate[bot]", "dependabot[bot]"]'), github.event.pull_request.user.login)
+      github.repository == 'backstage/demo' && (
+        github.event_name != 'pull_request_target' ||
+        contains(fromJSON('["renovate[bot]", "dependabot[bot]"]'), github.event.pull_request.user.login)
+      )
     permissions:
       contents: read
       pull-requests: read
-    env:
-      GH_REPO: ${{ github.repository }}
-      PR_NUMBER: ${{ github.event.pull_request.number }}
     steps:
-      - name: Check changed files and pusher
-        id: files
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
-          ACTOR: ${{ github.actor }}
-        run: |
-          files=$(gh pr view "$PR_NUMBER" --json files --jq '.files[].path')
-          echo "Changed files:"
-          echo "$files"
-
-          if [ "$files" = "yarn.lock" ] && [ "$ACTOR" = "$PR_AUTHOR" ]; then
-            echo "eligible=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "Not a yarn.lock-only change pushed by $PR_AUTHOR"
-            echo "eligible=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      # The base branch, never the PR: provides .yarnrc.yml, the base
-      # yarn.lock and the check script.
+      # The base branch, never a PR: provides .yarnrc.yml, the base yarn.lock
+      # and the check script.
       - name: Checkout base branch
-        if: steps.files.outputs.eligible == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
 
-      - name: Check release age of new packages
-        id: age
-        if: steps.files.outputs.eligible == 'true'
+      - name: Find PRs to check
+        id: prs
         env:
           GH_TOKEN: ${{ github.token }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GH_REPO: ${{ github.repository }}
+          EVENT_PR: ${{ github.event.pull_request.number }}
         run: |
-          gh api -H 'Accept: application/vnd.github.raw' \
-            "repos/$GH_REPO/contents/yarn.lock?ref=$HEAD_SHA" > "$RUNNER_TEMP/head-yarn.lock"
-
-          if node scripts/check-lockfile-age.js .yarnrc.yml yarn.lock "$RUNNER_TEMP/head-yarn.lock"; then
-            echo "ok=true" >> "$GITHUB_OUTPUT"
+          if [ -n "$EVENT_PR" ]; then
+            prs="$EVENT_PR"
           else
-            echo "ok=false" >> "$GITHUB_OUTPUT"
+            prs=$(gh pr list --state open --limit 200 --json number,author \
+              --jq '.[] | select(.author.login == "app/renovate" or .author.login == "app/dependabot") | .number' | xargs)
           fi
+          echo "PRs to check: ${prs:-none}"
+          echo "numbers=$prs" >> "$GITHUB_OUTPUT"
+
+      - name: Check each PR
+        id: check
+        if: steps.prs.outputs.numbers != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PRS: ${{ steps.prs.outputs.numbers }}
+        run: |
+          allowed=""
+          blocked=""
+          for pr in $PRS; do
+            echo "::group::PR #$pr"
+            data=$(gh api "repos/$GH_REPO/pulls/$pr")
+            author=$(jq -r .user.login <<< "$data")
+            head_sha=$(jq -r .head.sha <<< "$data")
+            ok=true
+
+            if jq -e '.labels | any(.name == "do-not-automerge")' <<< "$data" > /dev/null; then
+              echo "Has the do-not-automerge label"
+              ok=false
+            fi
+
+            if [ "$author" != "renovate[bot]" ] && [ "$author" != "dependabot[bot]" ]; then
+              echo "Opened by $author, not a dependency bot"
+              ok=false
+            fi
+
+            files=$(gh api --paginate "repos/$GH_REPO/pulls/$pr/files" --jq '.[].filename')
+            echo "Changed files: $(echo $files)"
+            if [ "$files" != "yarn.lock" ]; then
+              echo "Changes files other than yarn.lock"
+              ok=false
+            fi
+
+            if [ "$ok" = true ]; then
+              # $author is one of the two bot names checked above.
+              others=$(gh api --paginate "repos/$GH_REPO/pulls/$pr/commits" --jq \
+                ".[] | select(.author.login != \"$author\" or .committer.login != \"web-flow\" or .commit.verification.verified != true) | .sha")
+              if [ -n "$others" ]; then
+                echo "Has commits not made by $author: $others"
+                ok=false
+              fi
+            fi
+
+            if [ "$ok" = true ]; then
+              gh api -H 'Accept: application/vnd.github.raw' \
+                "repos/$GH_REPO/contents/yarn.lock?ref=$head_sha" > "$RUNNER_TEMP/head-yarn.lock"
+              if ! node scripts/check-lockfile-age.js .yarnrc.yml yarn.lock "$RUNNER_TEMP/head-yarn.lock"; then
+                ok=false
+              fi
+            fi
+
+            # Pass the checked commit on, so approval and auto-merge apply to
+            # it and not to anything pushed since.
+            if [ "$ok" = true ]; then allowed="$allowed $pr:$head_sha"; else blocked="$blocked $pr"; fi
+            echo "::endgroup::"
+          done
+          echo "Allowed:${allowed:- none}"
+          echo "Blocked:${blocked:- none}"
+          echo "allowed=$allowed" >> "$GITHUB_OUTPUT"
+          echo "blocked=$blocked" >> "$GITHUB_OUTPUT"
 
       - name: Approve and enable auto-merge, or disable it
+        if: steps.prs.outputs.numbers != ''
         env:
           GH_TOKEN: ${{ secrets.GH_SERVICE_ACCOUNT_TOKEN }}
-          ALLOWED: ${{ steps.files.outputs.eligible == 'true' && steps.age.outputs.ok == 'true' }}
+          GH_REPO: ${{ github.repository }}
+          ALLOWED: ${{ steps.check.outputs.allowed }}
+          BLOCKED: ${{ steps.check.outputs.blocked }}
         run: |
-          if [ "$ALLOWED" != "true" ]; then
-            echo "Auto-merge not allowed, leaving for a human review"
-            auto=$(gh pr view "$PR_NUMBER" --json autoMergeRequest --jq '.autoMergeRequest != null')
+          for pr in $BLOCKED; do
+            auto=$(gh pr view "$pr" --json autoMergeRequest --jq '.autoMergeRequest != null')
             if [ "$auto" = "true" ]; then
-              gh pr merge "$PR_NUMBER" --disable-auto
-              echo "Disabled auto-merge"
+              gh pr merge "$pr" --disable-auto
+              echo "#$pr: disabled auto-merge"
             fi
-            exit 0
-          fi
+          done
 
-          approved=$(gh pr view "$PR_NUMBER" --json reviews \
-            --jq '[.reviews[] | select(.author.login == "backstage-service" and .state == "APPROVED")] | length')
-          if [ "$approved" = "0" ]; then
-            gh pr review "$PR_NUMBER" --approve --body "Lock file only change, auto-approved."
-          else
-            echo "Already approved by backstage-service"
-          fi
-
-          gh pr merge "$PR_NUMBER" --auto --merge
+          for entry in $ALLOWED; do
+            pr=${entry%%:*}
+            sha=${entry#*:}
+            approved=$(gh api --paginate "repos/$GH_REPO/pulls/$pr/reviews" --jq \
+              ".[] | select(.user.login == \"backstage-service\" and .state == \"APPROVED\" and .commit_id == \"$sha\") | .id")
+            if [ -z "$approved" ]; then
+              gh api -X POST "repos/$GH_REPO/pulls/$pr/reviews" \
+                -f commit_id="$sha" -f event=APPROVE \
+                -f body="Lock file only change, auto-approved." > /dev/null
+            fi
+            # Fails if the PR has moved on from the checked commit; the run for
+            # the new commit checks it again.
+            if gh pr merge "$pr" --auto --merge --match-head-commit "$sha"; then
+              echo "#$pr: approved $sha, auto-merge enabled"
+            else
+              echo "#$pr: head moved on from $sha, not enabling auto-merge"
+            fi
+          done

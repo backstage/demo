@@ -65,10 +65,15 @@ function isPreapproved(name, patterns) {
 function readResolutions(path) {
   const resolutions = new Set();
   for (const line of fs.readFileSync(path, 'utf8').split('\n')) {
-    const match = /^\s+resolution:\s+"(.+)"$/.exec(line);
-    if (match) {
-      resolutions.add(match[1]);
+    if (!/^\s+resolution:/.test(line)) {
+      continue;
     }
+    // Fail rather than skip a resolution written in an unexpected way.
+    const match = /^\s+resolution:\s+"([^"]+)"$/.exec(line);
+    if (!match) {
+      throw new Error(`Unexpected resolution line in ${path}: ${line}`);
+    }
+    resolutions.add(match[1]);
   }
   return resolutions;
 }
@@ -84,7 +89,8 @@ function parseResolution(resolution) {
     return parseResolution(decodeURIComponent(patch[2]));
   }
   const npm = /^(@?[^@]+)@npm:(.+)$/.exec(resolution);
-  if (npm) {
+  // Yarn's ::__archiveUrl= parameter downloads the package from another URL.
+  if (npm && !npm[2].includes('::')) {
     return { name: npm[1], version: npm[2] };
   }
   return { source: resolution };
