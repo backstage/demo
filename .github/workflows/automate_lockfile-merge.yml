@@ -104,6 +104,13 @@ jobs:
               ok=false
             fi
 
+            # The commits endpoint returns at most 250, so the commit check
+            # below cannot see all of a larger PR.
+            if [ "$(jq -r .commits <<< "$data")" -gt 250 ]; then
+              echo "Has more than 250 commits"
+              ok=false
+            fi
+
             if [ "$author" != "renovate[bot]" ] && [ "$author" != "dependabot[bot]" ]; then
               echo "Opened by $author, not a dependency bot"
               ok=false
@@ -169,12 +176,14 @@ jobs:
                 -f commit_id="$sha" -f event=APPROVE \
                 -f body="Lock file only change, auto-approved." > /dev/null
             fi
-            # Fails if the PR has moved on from the checked commit; the run for
-            # the new commit checks it again.
+            # Fails if the PR has moved on from the checked commit. Turn off any
+            # earlier auto-merge so the unchecked commit cannot merge; the run
+            # for the new commit checks it again.
             if gh pr merge "$pr" --auto --merge --match-head-commit "$sha"; then
               echo "#$pr: approved $sha, auto-merge enabled"
             else
-              echo "#$pr: head moved on from $sha, not enabling auto-merge"
+              echo "#$pr: head moved on from $sha, disabling auto-merge"
+              gh pr merge "$pr" --disable-auto || true
             fi
           done
 
