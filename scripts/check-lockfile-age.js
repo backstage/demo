@@ -31,7 +31,7 @@ function unquote(value) {
 // Reads the two settings we need without a YAML dependency.
 function readYarnrc(path) {
   const lines = fs.readFileSync(path, 'utf8').split('\n');
-  let minAgeMs = 0;
+  let minAgeMs;
   const preapproved = [];
   for (let i = 0; i < lines.length; i++) {
     const gate = /^npmMinimalAgeGate:\s*(.+)$/.exec(lines[i]);
@@ -43,6 +43,11 @@ function readYarnrc(path) {
         preapproved.push(unquote(lines[++i].replace(/^\s+-\s+/, '')));
       }
     }
+  }
+  // Without a gate there is nothing to check against: fail rather than
+  // treat every version as old enough.
+  if (minAgeMs === undefined) {
+    throw new Error(`No npmMinimalAgeGate in ${path}`);
   }
   return { minAgeMs, preapproved };
 }

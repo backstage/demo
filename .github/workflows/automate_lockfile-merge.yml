@@ -116,7 +116,10 @@ jobs:
               ok=false
             fi
 
-            files=$(gh api --paginate "repos/$GH_REPO/pulls/$pr/files" --jq '.[].filename')
+            # Include the old name of a renamed file, so renaming another file
+            # to yarn.lock is caught.
+            files=$(gh api --paginate "repos/$GH_REPO/pulls/$pr/files" \
+              --jq '.[] | .filename, (.previous_filename // empty)')
             echo "Changed files: $(echo $files)"
             if [ "$files" != "yarn.lock" ]; then
               echo "Changes files other than yarn.lock"
@@ -182,8 +185,12 @@ jobs:
             if gh pr merge "$pr" --auto --merge --match-head-commit "$sha"; then
               echo "#$pr: approved $sha, auto-merge enabled"
             else
-              echo "#$pr: head moved on from $sha, disabling auto-merge"
-              gh pr merge "$pr" --disable-auto || true
+              echo "#$pr: head moved on from $sha"
+              auto=$(gh pr view "$pr" --json autoMergeRequest --jq '.autoMergeRequest != null')
+              if [ "$auto" = "true" ]; then
+                gh pr merge "$pr" --disable-auto
+                echo "#$pr: disabled auto-merge"
+              fi
             fi
           done
 
