@@ -177,3 +177,18 @@ jobs:
               echo "#$pr: head moved on from $sha, not enabling auto-merge"
             fi
           done
+
+      # If any step above failed, such as an API call during the checks, the PR
+      # was not fully checked: make sure auto-merge is off.
+      - name: Disable auto-merge after a failed check
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GH_SERVICE_ACCOUNT_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ matrix.pr }}
+        run: |
+          auto=$(gh pr view "$PR" --json autoMergeRequest --jq '.autoMergeRequest != null')
+          if [ "$auto" = "true" ]; then
+            gh pr merge "$PR" --disable-auto
+            echo "#$PR: disabled auto-merge after a failed check"
+          fi
