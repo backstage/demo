@@ -133,6 +133,20 @@ Jaeger example:
 
 ![Jaeger example](./docs/images/opentelemetry-jaeger.png)
 
+### AI Skills
+
+The Demo catalog includes `AiResource` entities for skills that help with common Backstage work, such as migrating to the new frontend system or Backstage UI. They are defined in [`examples/ai-resources.yaml`](https://github.com/backstage/demo/blob/master/examples/ai-resources.yaml) and ingested by the catalog's AI model module.
+
+The experimental [AI CLI module](https://backstage.io/docs/tooling/cli/module-ai) (`@backstage/cli-module-ai`) uses the catalog to work out which of these skills apply to this repository and installs them into your coding agent. To try it:
+
+1. Clone this repo and run `yarn install`
+2. Sign in to the Demo site: `yarn backstage-cli auth login --backend-url https://demo.backstage.io`
+3. See which skills apply and why: `yarn backstage-cli ai resolve`
+4. Preview the installation: `yarn backstage-cli ai skills sync --agent claude-code --dry-run`
+5. Install the skills: `yarn backstage-cli ai skills sync --agent claude-code`
+
+Skills are selected for the `backstage-demo` component in [`catalog-info.yaml`](https://github.com/backstage/demo/blob/master/catalog-info.yaml) because they share its owner. You can also use `--agent codex` or `--agent cursor`. Installing skills requires Node.js 22.20 or later.
+
 ## Upgrading
 
 This Demo site is kept in sync with the weekly `next` release line as defined in the [Release Lines](https://backstage.io/docs/overview/versioning-policy#release-lines) documentation. Upgrading the Demo site has been automated so that a Pull Request with the latest changes is created the day after the weekly `next` release is published. This allows us to easily stay up to date!
