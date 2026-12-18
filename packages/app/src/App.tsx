@@ -6,7 +6,6 @@ import { navModule } from './components/Root';
 import { appOverride } from './overrides/app';
 import { catalogNavItemOverride } from './overrides/catalog';
 import { appModuleHome } from './overrides/home';
-import { userSettingsOverride } from './overrides/userSettings';
 
 const convertedBadgesPlugin = convertLegacyPlugin(badgesPlugin, {
   extensions: [],
@@ -22,7 +21,6 @@ const app = createApp({
     catalogNavItemOverride,
     // Custom page overrides
     appModuleHome,
-    userSettingsOverride,
   ],
 });
 

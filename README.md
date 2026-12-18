@@ -147,6 +147,16 @@ The experimental [AI CLI module](https://backstage.io/docs/tooling/cli/module-ai
 
 Skills are selected for the `backstage-demo` component in [`catalog-info.yaml`](https://github.com/backstage/demo/blob/master/catalog-info.yaml) because they share its owner. You can also use `--agent codex` or `--agent cursor`. Installing skills requires Node.js 22.20 or later.
 
+### Frontend Feature Size Checks
+
+The experimental plugin analyzer CLI module (`@backstage/cli-module-plugin-analyzer`) measures how much eagerly loaded code each frontend plugin and module in this repo adds to the app. Run `yarn backstage-cli repo analyze-eager-size` to see the report:
+
+```text
+@internal/plugin-notifications-tester: 7333 B gzip (20844 B)
+```
+
+Add `--check <size>` to fail when any feature goes over a gzip budget. Our [PR CI workflow](https://github.com/backstage/demo/blob/master/.github/workflows/pull.yml) runs `yarn backstage-cli repo analyze-eager-size --check 25k`, so a pull request fails if a frontend feature grows past 25 KB gzipped. The [`notifications-tester`](./plugins/notifications-tester) module adds the Notifications sub-page to the user settings page, and loads it lazily to keep its eager size small.
+
 ## Upgrading
 
 This Demo site is kept in sync with the weekly `next` release line as defined in the [Release Lines](https://backstage.io/docs/overview/versioning-policy#release-lines) documentation. Upgrading the Demo site has been automated so that a Pull Request with the latest changes is created the day after the weekly `next` release is published. This allows us to easily stay up to date!

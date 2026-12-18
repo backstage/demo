@@ -2934,6 +2934,31 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@backstage/cli-module-plugin-analyzer@backstage:^::backstage=1.58.0&npm=0.1.0, @backstage/cli-module-plugin-analyzer@npm:^0.1.0":
+  version: 0.1.0
+  resolution: "@backstage/cli-module-plugin-analyzer@npm:0.1.0"
+  dependencies:
+    "@backstage/cli-common": "npm:^0.4.0"
+    "@backstage/cli-node": "npm:^0.4.0"
+    "@backstage/module-federation-common": "npm:^0.1.8"
+    "@jridgewell/trace-mapping": "npm:^0.3.31"
+    "@rspack/core": "npm:^2.3.2"
+    buffer: "npm:^6.0.3"
+    cleye: "npm:^2.6.0"
+    css-loader: "npm:^7.1.5"
+    es-module-lexer: "npm:^2.1.0"
+    node-stdlib-browser: "npm:^1.3.1"
+    p-limit: "npm:^3.1.0"
+    process: "npm:^0.11.10"
+    ts-morph: "npm:^24.0.0"
+    util: "npm:^0.12.3"
+    yml-loader: "npm:^2.1.0"
+  bin:
+    cli-module-plugin-analyzer: bin/backstage-cli-module-plugin-analyzer
+  checksum: 10/42aeb3a522a2323115f915b1c960414b7f1864adf45796bbc50a1e40294394402831d997242e1d976d29831492e6dbf6eea8aac68d9400af7b419b8181f1d41c
+  languageName: node
+  linkType: hard
+
 "@backstage/cli-module-scaffolder@npm:^0.2.2":
   version: 0.2.2
   resolution: "@backstage/cli-module-scaffolder@npm:0.2.2"
@@ -7219,6 +7244,20 @@ __metadata:
     "@types/express": "npm:^4.17.6"
     express: "npm:^4.17.1"
     express-promise-router: "npm:^4.1.0"
+  languageName: unknown
+  linkType: soft
+
+"@internal/plugin-notifications-tester@workspace:^, @internal/plugin-notifications-tester@workspace:plugins/notifications-tester":
+  version: 0.0.0-use.local
+  resolution: "@internal/plugin-notifications-tester@workspace:plugins/notifications-tester"
+  dependencies:
+    "@backstage/cli": "backstage:^"
+    "@backstage/core-components": "backstage:^"
+    "@backstage/frontend-plugin-api": "backstage:^"
+    "@backstage/plugin-notifications": "backstage:^"
+    "@backstage/ui": "backstage:^"
+  peerDependencies:
+    react: ^18.0.2
   languageName: unknown
   linkType: soft
 
@@ -17588,6 +17627,7 @@ __metadata:
     "@backstage/plugin-user-settings": "backstage:^"
     "@backstage/theme": "backstage:^"
     "@backstage/ui": "backstage:^"
+    "@internal/plugin-notifications-tester": "workspace:^"
     "@playwright/test": "npm:^1.32.3"
     "@remixicon/react": "npm:^4.6.0"
     "@testing-library/dom": "npm:^10.1.0"
@@ -33665,6 +33705,7 @@ __metadata:
     "@backstage/cli": "backstage:^"
     "@backstage/cli-defaults": "backstage:^"
     "@backstage/cli-module-ai": "backstage:^"
+    "@backstage/cli-module-plugin-analyzer": "backstage:^"
     "@backstage/e2e-test-utils": "backstage:^"
     "@jest/environment-jsdom-abstract": "npm:~30.5.0"
     "@playwright/test": "npm:^1.32.3"
