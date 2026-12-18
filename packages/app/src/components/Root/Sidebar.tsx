@@ -11,6 +11,7 @@ import { NavContentBlueprint } from '@backstage/plugin-app-react';
 import { SidebarSearchModal } from '@backstage/plugin-search';
 import { UserSettingsSignInAvatar } from '@backstage/plugin-user-settings';
 import { MyGroupsSidebarItem } from '@backstage/plugin-org';
+import { NotificationsSidebarItem } from '@backstage/plugin-notifications';
 import { SidebarLogo } from './SidebarLogo';
 import {
   RiExchangeLine,
@@ -33,6 +34,7 @@ export const SidebarContent: ExtensionDefinition = NavContentBlueprint.make({
       nav.take('page:cost-insights'); // Removed from sidebar
       nav.take('page:kubernetes'); // Removed from sidebar
       nav.take('page:catalog-graph'); // Removed from sidebar
+      nav.take('page:notifications'); // Using NotificationsSidebarItem instead
 
       return (
         <Sidebar>
@@ -66,7 +68,7 @@ export const SidebarContent: ExtensionDefinition = NavContentBlueprint.make({
           </SidebarGroup>
           <SidebarSpace />
           <SidebarDivider />
-          {nav.take('page:notifications')}
+          <NotificationsSidebarItem />
           <SidebarDivider />
           <SidebarGroup
             label="Settings"

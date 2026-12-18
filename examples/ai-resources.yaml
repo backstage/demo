@@ -24,55 +24,9 @@ spec:
 apiVersion: backstage.io/v1alpha1
 kind: AiResource
 metadata:
-  name: app-frontend-system-migration
-  title: App Frontend System Migration
-  description: Migrate a Backstage app from the old frontend system to the new one
-  annotations:
-    backstage.io/source-location: url:https://github.com/backstage/backstage/tree/master/.agents/skills/new-frontend-system-migration
-  links:
-    - url: https://github.com/backstage/backstage/tree/master/.agents/skills/new-frontend-system-migration
-      title: Skill Source
-spec:
-  type: skill
-  lifecycle: production
-  owner: backstage/maintainers
-  system: backstage
-  disciplines:
-    - web
-  categories:
-    - migration
-  agents:
-    - claude-code
----
-apiVersion: backstage.io/v1alpha1
-kind: AiResource
-metadata:
-  name: plugin-new-frontend-system-support
-  title: Plugin New Frontend System Support
-  description: Add new frontend system support to an existing Backstage plugin while keeping the old system working
-  annotations:
-    backstage.io/source-location: url:https://github.com/backstage/backstage/tree/master/.agents/skills/new-frontend-system-migration
-  links:
-    - url: https://github.com/backstage/backstage/tree/master/.agents/skills/new-frontend-system-migration
-      title: Skill Source
-spec:
-  type: skill
-  lifecycle: production
-  owner: backstage/maintainers
-  system: backstage
-  disciplines:
-    - web
-  categories:
-    - migration
-  agents:
-    - claude-code
----
-apiVersion: backstage.io/v1alpha1
-kind: AiResource
-metadata:
-  name: plugin-full-frontend-system-migration
-  title: Plugin Full Frontend System Migration
-  description: Fully migrate a Backstage plugin to the new frontend system, dropping all old system support
+  name: new-frontend-system-migration
+  title: New Frontend System Migration
+  description: Migrate a Backstage app, its frontend plugins, or both from the old frontend system to the new one
   annotations:
     backstage.io/source-location: url:https://github.com/backstage/backstage/tree/master/.agents/skills/new-frontend-system-migration
   links:
@@ -133,5 +87,51 @@ spec:
     - web
   categories:
     - api
+  agents:
+    - claude-code
+---
+apiVersion: backstage.io/v1alpha1
+kind: AiResource
+metadata:
+  name: frontend-plugin-development
+  title: Frontend Plugin Development
+  description: Build, wire, run, and test Backstage frontend plugins on the new frontend system
+  annotations:
+    backstage.io/source-location: url:https://github.com/backstage/backstage/tree/master/.agents/skills/frontend-plugin-development
+  links:
+    - url: https://github.com/backstage/backstage/tree/master/.agents/skills/frontend-plugin-development
+      title: Skill Source
+spec:
+  type: skill
+  lifecycle: production
+  owner: backstage/maintainers
+  system: backstage
+  disciplines:
+    - web
+  categories:
+    - development
+  agents:
+    - claude-code
+---
+apiVersion: backstage.io/v1alpha1
+kind: AiResource
+metadata:
+  name: backend-plugin-development
+  title: Backend Plugin Development
+  description: Develop and test Backstage backend plugins and modules on the new backend system
+  annotations:
+    backstage.io/source-location: url:https://github.com/backstage/backstage/tree/master/.agents/skills/backend-plugin-development
+  links:
+    - url: https://github.com/backstage/backstage/tree/master/.agents/skills/backend-plugin-development
+      title: Skill Source
+spec:
+  type: skill
+  lifecycle: production
+  owner: backstage/maintainers
+  system: backstage
+  disciplines:
+    - web
+  categories:
+    - development
   agents:
     - claude-code
