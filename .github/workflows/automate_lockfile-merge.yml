@@ -171,6 +171,18 @@ jobs:
             exit 0
           fi
 
+          # The label may have been added since the check read it. If the
+          # build has already passed, enabling auto-merge merges right away,
+          # before the run for the label event can stop it, so read it again
+          # just before approving.
+          # No pipe: a failed API call must fail the step, not read as no label.
+          opted_out=$(gh api "repos/$GH_REPO/issues/$PR/labels" --jq 'any(.[]; .name == "do-not-automerge")')
+          if [ "$opted_out" != "false" ]; then
+            echo "#$PR: do-not-automerge was added during the check"
+            disable_auto_merge
+            exit 0
+          fi
+
           approved=$(gh api --paginate "repos/$GH_REPO/pulls/$PR/reviews" --jq \
             ".[] | select(.user.login == \"backstage-service\" and .state == \"APPROVED\" and .commit_id == \"$SHA\") | .id")
           if [ -z "$approved" ]; then
