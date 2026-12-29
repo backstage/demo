@@ -5,7 +5,10 @@ name: Cron
 on:
   workflow_dispatch:
   schedule:
-    - cron: '*/5 * * * *'
+    # Weekdays at 14:17 UTC (9:17 EST, 10:17 EDT). Each merge deploys the demo,
+    # so merges happen once a day while people are around. backstage/backstage
+    # runs this every 5 minutes. The action also skips Tuesdays.
+    - cron: '17 14 * * 1-5'
 
 permissions: {}
 
