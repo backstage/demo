@@ -4,6 +4,14 @@ on:
   push:
     branches: [master]
 
+# Each run deploys to Heroku. Run one at a time so deploys can't overlap or
+# finish out of order when several PRs merge close together. A newer push
+# replaces any run still waiting, so the latest master is what gets deployed.
+# Unlike the other workflows, a running deploy is never cancelled partway.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build:
     runs-on: ubuntu-latest
