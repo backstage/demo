@@ -1,0 +1,55 @@
+name: Sync Renovate approval
+
+# Approves Renovate PRs that only change yarn.lock, so the cron workflow can
+# merge them once checks pass. Matches the approval step of
+# sync_renovate-changesets.yml in backstage/backstage.
+on:
+  pull_request_target:
+    paths:
+      - '.github/workflows/sync_renovate-approval.yml'
+      - '**/yarn.lock'
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  approve:
+    runs-on: ubuntu-latest
+    if: github.actor == 'renovate[bot]' && github.repository == 'backstage/demo'
+    steps:
+      - name: Approve yarn.lock-only PRs
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          github-token: ${{ secrets.GH_SERVICE_ACCOUNT_TOKEN }}
+          script: |
+            const { data: files } = await github.rest.pulls.listFiles({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: context.payload.pull_request.number,
+            });
+
+            if (files.some(file => !file.filename.endsWith("yarn.lock"))) {
+              console.log("Skipping approval since some files are not yarn.lock");
+              return;
+            }
+
+            const reviews = await github.paginate(github.rest.pulls.listReviews, {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: context.payload.pull_request.number,
+            });
+            const hasActiveApproval = reviews.some(
+              r => r.user.login === 'backstage-service' && r.state === 'APPROVED'
+            );
+            if (hasActiveApproval) {
+              console.log("Already approved by backstage-service, skipping");
+              return;
+            }
+
+            await github.rest.pulls.createReview({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: context.payload.pull_request.number,
+              event: "APPROVE",
+            });

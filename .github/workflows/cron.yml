@@ -1,0 +1,33 @@
+name: Cron
+
+# Merges approved, passing Renovate and Dependabot PRs that only change
+# yarn.lock, using backstage/actions/cron as backstage/backstage does.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '*/5 * * * *'
+
+permissions: {}
+
+jobs:
+  cron:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    if: github.repository == 'backstage/demo'
+    steps:
+      - name: Generate dependency merger token
+        id: dependency-merger-token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.BACKSTAGE_DEPENDENCY_MERGER_CLIENT_ID }}
+          private-key: ${{ secrets.BACKSTAGE_DEPENDENCY_MERGER_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-workflows: write
+
+      - uses: backstage/actions/cron@3346ed9ed3ea88b500a7b59066a245b8dcc74cdc # v0.8.1
+        with:
+          app-id: ${{ secrets.BACKSTAGE_GOALIE_APPLICATION_ID }}
+          private-key: ${{ secrets.BACKSTAGE_GOALIE_PRIVATE_KEY }}
+          installation-id: ${{ secrets.BACKSTAGE_GOALIE_INSTALLATION_ID }}
+          merge-token: ${{ steps.dependency-merger-token.outputs.token }}
