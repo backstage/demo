@@ -1,3 +1,5 @@
+const fs = require('node:fs');
+const path = require('node:path');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
@@ -60,10 +62,45 @@ test('isPreapproved matches name patterns but not version ranges', () => {
   assert.equal(isPreapproved('foo', ['foo@^1.0.0']), false);
 });
 
-test('parseResolutions fails on a resolution it cannot read', () => {
+test('parseResolutions reads the repo yarn.lock', () => {
+  const text = fs.readFileSync(path.join(__dirname, '../../yarn.lock'), 'utf8');
+  const entries = text.split('\n').filter(line => line.startsWith('"'));
+  assert.equal(parseResolutions(text).size > 0, true);
+  assert.equal(parseResolutions(text).size <= entries.length, true);
+});
+
+for (const [name, line] of [
+  ['a double-quoted key', '  "resolution": "a@npm:2.0.0"'],
+  ['a single-quoted key', '  \'resolution\': "a@npm:2.0.0"'],
+  ['a space before the colon', '  resolution : "a@npm:2.0.0"'],
+  ['an unquoted value', '  resolution: a@npm:2.0.0'],
+  ['extra indentation', '    resolution: "a@npm:2.0.0"'],
+]) {
+  test(`parseResolutions fails on a resolution with ${name}`, () => {
+    assert.throws(
+      () => parseResolutions(`"a@npm:^2.0.0":\n  version: 2.0.0\n${line}\n`),
+      /Unexpected resolution line/,
+    );
+  });
+}
+
+test('parseResolutions fails on an entry with no resolution', () => {
   assert.throws(
-    () => parseResolutions('  resolution: foo@npm:1.0.0\n'),
-    /Unexpected resolution line/,
+    () => parseResolutions('"a@npm:^2.0.0":\n  version: 2.0.0\n'),
+    /Expected one resolution for "a@npm:\^2\.0\.0".*found 0/,
+  );
+});
+
+test('parseResolutions fails on an entry with two resolutions', () => {
+  const text =
+    '"a@npm:^2.0.0":\n  resolution: "a@npm:1.0.0"\n  resolution: "a@npm:2.0.0"\n';
+  assert.throws(() => parseResolutions(text), /found 2/);
+});
+
+test('parseResolutions fails on an unexpected top-level line', () => {
+  assert.throws(
+    () => parseResolutions('{"a@npm:^2.0.0": {resolution: "a@npm:2.0.0"}}\n'),
+    /Unexpected top-level line/,
   );
 });
 

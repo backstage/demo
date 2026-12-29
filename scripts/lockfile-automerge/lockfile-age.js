@@ -68,19 +68,50 @@ function isPreapproved(name, patterns) {
   });
 }
 
+// Reads every entry's resolution. Yarn writes yarn.lock in one fixed layout,
+// but YAML allows others that Yarn would read the same way, such as a quoted
+// "resolution" key. Anything outside the expected layout fails rather than
+// being skipped, so no entry can avoid the age check: every entry needs
+// exactly one resolution line, written exactly as Yarn writes it.
 function parseResolutions(text) {
   const resolutions = new Set();
+  let entry = null;
+  let count = 0;
+  const finishEntry = () => {
+    if (entry && entry !== '__metadata' && count !== 1) {
+      throw new Error(
+        `Expected one resolution for ${entry} in yarn.lock, found ${count}`,
+      );
+    }
+  };
+
   for (const line of text.split('\n')) {
-    if (!/^\s+resolution:/.test(line)) {
+    if (line.trim() === '' || line.startsWith('#')) {
       continue;
     }
-    // Fail rather than skip a resolution written in an unexpected way.
-    const match = /^\s+resolution:\s+"([^"]+)"$/.exec(line);
-    if (!match) {
+    if (!/^\s/.test(line)) {
+      finishEntry();
+      const header = /^(__metadata|"[^"]+"):$/.exec(line);
+      if (!header) {
+        throw new Error(`Unexpected top-level line in yarn.lock: ${line}`);
+      }
+      entry = header[1];
+      count = 0;
+      continue;
+    }
+    // The key is the text before the first colon, without quotes or spaces.
+    const key = line.split(':')[0].replace(/["'\s]/g, '');
+    if (key !== 'resolution') {
+      continue;
+    }
+    const match = /^ {2}resolution: "([^"]+)"$/.exec(line);
+    if (!match || entry === null || entry === '__metadata') {
       throw new Error(`Unexpected resolution line in yarn.lock: ${line}`);
     }
     resolutions.add(match[1]);
+    count++;
   }
+  finishEntry();
   return resolutions;
 }
 
