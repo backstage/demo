@@ -6,6 +6,7 @@ name: Auto-merge lock file updates
 #   has pushed to it
 # - every package version it adds is at least as old as npmMinimalAgeGate in
 #   .yarnrc.yml
+# The checks are in scripts/lockfile-automerge, with tests.
 # - it does not have the do-not-automerge label
 # Otherwise auto-merge is turned off and the PR is left for a human review.
 # The PR still merges only once required checks pass.
@@ -76,79 +77,23 @@ jobs:
       pull-requests: read
     steps:
       # The base branch, never a PR: provides .yarnrc.yml, the base yarn.lock
-      # and the check script.
+      # and the check scripts.
       - name: Checkout base branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: master
           persist-credentials: false
 
+      # The rules and the age check live in scripts/lockfile-automerge, with
+      # tests. Sets the outputs ok and sha, the commit that was checked.
       - name: Check the PR
         id: check
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
           PR: ${{ matrix.pr }}
-        run: |
-          data=$(gh api "repos/$GH_REPO/pulls/$PR")
-          author=$(jq -r .user.login <<< "$data")
-          head_sha=$(jq -r .head.sha <<< "$data")
-          ok=true
-
-          if jq -e '.labels | any(.name == "do-not-automerge")' <<< "$data" > /dev/null; then
-            echo "Has the do-not-automerge label"
-            ok=false
-          fi
-
-          # The commits endpoint returns at most 250, so the commit check
-          # below cannot see all of a larger PR.
-          if [ "$(jq -r .commits <<< "$data")" -gt 250 ]; then
-            echo "Has more than 250 commits"
-            ok=false
-          fi
-
-          if [ "$author" != "renovate[bot]" ] && [ "$author" != "dependabot[bot]" ]; then
-            echo "Opened by $author, not a dependency bot"
-            ok=false
-          fi
-
-          # Include the old name of a renamed file, so renaming another file
-          # to yarn.lock is caught.
-          files=$(gh api --paginate "repos/$GH_REPO/pulls/$PR/files" \
-            --jq '.[] | .filename, (.previous_filename // empty)')
-          echo "Changed files: $(echo $files)"
-          if [ "$files" != "yarn.lock" ]; then
-            echo "Changes files other than yarn.lock"
-            ok=false
-          fi
-
-          if [ "$ok" = true ]; then
-            # $author is one of the two bot names checked above.
-            others=$(gh api --paginate "repos/$GH_REPO/pulls/$PR/commits" --jq \
-              ".[] | select(.author.login != \"$author\" or .committer.login != \"web-flow\" or .commit.verification.verified != true) | .sha")
-            if [ -n "$others" ]; then
-              echo "Has commits not made by $author: $others"
-              ok=false
-            fi
-          fi
-
-          # The base lock file is master as it is now, not the PR's merge-base.
-          # When the PR is behind master, entries master has changed since
-          # also count as added and get age-checked. That only makes the
-          # check stricter.
-          if [ "$ok" = true ]; then
-            gh api -H 'Accept: application/vnd.github.raw' \
-              "repos/$GH_REPO/contents/yarn.lock?ref=$head_sha" > "$RUNNER_TEMP/head-yarn.lock"
-            if ! node scripts/check-lockfile-age.js .yarnrc.yml yarn.lock "$RUNNER_TEMP/head-yarn.lock"; then
-              ok=false
-            fi
-          fi
-
-          # Pass the checked commit on, so approval and auto-merge apply to it
-          # and not to anything pushed since.
-          echo "Result: ok=$ok sha=$head_sha"
-          echo "ok=$ok" >> "$GITHUB_OUTPUT"
-          echo "sha=$head_sha" >> "$GITHUB_OUTPUT"
+        with:
+          script: |
+            await require('./scripts/lockfile-automerge/check-pr.js')({ github, context, core });
 
       - name: Approve and enable auto-merge, or disable it
         env:

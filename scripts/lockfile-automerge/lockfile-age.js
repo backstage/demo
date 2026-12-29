@@ -4,12 +4,13 @@
  * as the npmMinimalAgeGate in .yarnrc.yml. Packages matching
  * npmPreapprovedPackages are exempt, as they are for Yarn.
  *
- * Usage: check-lockfile-age.js <.yarnrc.yml> <base yarn.lock> <head yarn.lock>
+ * Usage: lockfile-age.js <.yarnrc.yml> <base yarn.lock> <head yarn.lock>
  *
  * Exits 0 if every added version is old enough, 1 if not, or if a version is
  * resolved from anywhere other than the npm registry.
  *
- * Uses only Node built-ins so it can run without installing dependencies.
+ * Also used as a module by check-pr.js and the tests. Uses only Node
+ * built-ins so it can run without installing dependencies.
  */
 const fs = require('fs');
 
@@ -29,8 +30,8 @@ function unquote(value) {
 }
 
 // Reads the two settings we need without a YAML dependency.
-function readYarnrc(path) {
-  const lines = fs.readFileSync(path, 'utf8').split('\n');
+function parseYarnrc(text) {
+  const lines = text.split('\n');
   let minAgeMs;
   const preapproved = [];
   for (let i = 0; i < lines.length; i++) {
@@ -47,7 +48,7 @@ function readYarnrc(path) {
   // Without a gate there is nothing to check against: fail rather than
   // treat every version as old enough.
   if (minAgeMs === undefined) {
-    throw new Error(`No npmMinimalAgeGate in ${path}`);
+    throw new Error('No npmMinimalAgeGate in .yarnrc.yml');
   }
   return { minAgeMs, preapproved };
 }
@@ -67,16 +68,16 @@ function isPreapproved(name, patterns) {
   });
 }
 
-function readResolutions(path) {
+function parseResolutions(text) {
   const resolutions = new Set();
-  for (const line of fs.readFileSync(path, 'utf8').split('\n')) {
+  for (const line of text.split('\n')) {
     if (!/^\s+resolution:/.test(line)) {
       continue;
     }
     // Fail rather than skip a resolution written in an unexpected way.
     const match = /^\s+resolution:\s+"([^"]+)"$/.exec(line);
     if (!match) {
-      throw new Error(`Unexpected resolution line in ${path}: ${line}`);
+      throw new Error(`Unexpected resolution line in yarn.lock: ${line}`);
     }
     resolutions.add(match[1]);
   }
@@ -101,7 +102,7 @@ function parseResolution(resolution) {
   return { source: resolution };
 }
 
-async function getPublishTimes(name) {
+async function fetchPublishTimes(name) {
   const url = `https://registry.npmjs.org/${name.replace('/', '%2f')}`;
   const response = await fetch(url);
   if (!response.ok) {
@@ -110,20 +111,21 @@ async function getPublishTimes(name) {
   return (await response.json()).time ?? {};
 }
 
-async function main() {
-  const [yarnrcPath, basePath, headPath] = process.argv.slice(2);
-  if (!headPath) {
-    throw new Error(
-      'Usage: check-lockfile-age.js <.yarnrc.yml> <base yarn.lock> <head yarn.lock>',
-    );
-  }
-
-  const { minAgeMs, preapproved } = readYarnrc(yarnrcPath);
-  const base = readResolutions(basePath);
-  const added = [...readResolutions(headPath)].filter(r => !base.has(r));
-  console.log(
-    `Minimum age ${minAgeMs / UNITS.h}h, ${added.length} new resolutions`,
-  );
+// Returns the reasons the head lock file is not old enough, or an empty list.
+// The base and head lock files and .yarnrc.yml are passed as text. now and
+// getPublishTimes can be replaced in tests.
+async function findAgeProblems({
+  yarnrc,
+  baseLock,
+  headLock,
+  now = Date.now(),
+  getPublishTimes = fetchPublishTimes,
+  log = console.log,
+}) {
+  const { minAgeMs, preapproved } = parseYarnrc(yarnrc);
+  const base = parseResolutions(baseLock);
+  const added = [...parseResolutions(headLock)].filter(r => !base.has(r));
+  log(`Minimum age ${minAgeMs / UNITS.h}h, ${added.length} new resolutions`);
 
   const problems = [];
   const toCheck = new Map();
@@ -140,7 +142,6 @@ async function main() {
     }
   }
 
-  const now = Date.now();
   for (const [name, versions] of toCheck) {
     const times = await getPublishTimes(name);
     for (const version of versions) {
@@ -151,11 +152,25 @@ async function main() {
         const hours = ((now - published) / UNITS.h).toFixed(1);
         problems.push(`${name}@${version}: published ${hours}h ago`);
       } else {
-        console.log(`ok ${name}@${version}`);
+        log(`ok ${name}@${version}`);
       }
     }
   }
+  return problems;
+}
 
+async function main() {
+  const [yarnrcPath, basePath, headPath] = process.argv.slice(2);
+  if (!headPath) {
+    throw new Error(
+      'Usage: lockfile-age.js <.yarnrc.yml> <base yarn.lock> <head yarn.lock>',
+    );
+  }
+  const problems = await findAgeProblems({
+    yarnrc: fs.readFileSync(yarnrcPath, 'utf8'),
+    baseLock: fs.readFileSync(basePath, 'utf8'),
+    headLock: fs.readFileSync(headPath, 'utf8'),
+  });
   if (problems.length) {
     console.log('\nNot old enough to auto-merge:');
     problems.forEach(p => console.log(`  ${p}`));
@@ -164,7 +179,18 @@ async function main() {
   console.log('\nAll new versions meet the minimum age');
 }
 
-main().catch(error => {
-  console.error(error.stack);
-  process.exit(1);
-});
+module.exports = {
+  parseDuration,
+  parseYarnrc,
+  isPreapproved,
+  parseResolutions,
+  parseResolution,
+  findAgeProblems,
+};
+
+if (require.main === module) {
+  main().catch(error => {
+    console.error(error.stack);
+    process.exit(1);
+  });
+}

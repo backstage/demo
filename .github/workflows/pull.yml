@@ -60,6 +60,9 @@ jobs:
       - name: tests
         run: yarn backstage-cli repo test
 
+      - name: script tests
+        run: node --test "scripts/**/*.test.js"
+
       - name: config check
         run: |
           yarn backstage-cli config:check --lax --strict
