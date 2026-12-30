@@ -1,7 +1,13 @@
-import { Box, Button, Grid, Text } from '@backstage/ui';
+import {
+  Box,
+  Button,
+  Card,
+  CardBody,
+  CardHeader,
+  Grid,
+  Text,
+} from '@backstage/ui';
 import { coreApis, useApi } from '@backstage/frontend-plugin-api';
-
-import { InfoCard } from '@backstage/core-components';
 
 import { UserNotificationSettingsCard } from '@backstage/plugin-notifications';
 
@@ -38,21 +44,28 @@ export const NotificationSettings = () => {
         </Grid.Item>
         {isEnabled && (
           <Grid.Item colSpan="3">
-            <InfoCard title="Send Test Notification">
-              <Button
-                variant="primary"
-                onPress={() => void handleNotifyClick()}
-              >
-                Notify
-              </Button>
-              <Box pt="2">
-                <Text variant="body-small">
-                  Note: this card is not part of the default Notifications
-                  Setting and was added to be able to try out the Notification
-                  system for this Demo site.
+            <Card>
+              <CardHeader>
+                <Text as="h3" variant="title-x-small">
+                  Send Test Notification
                 </Text>
-              </Box>
-            </InfoCard>
+              </CardHeader>
+              <CardBody>
+                <Button
+                  variant="primary"
+                  onPress={() => void handleNotifyClick()}
+                >
+                  Notify
+                </Button>
+                <Box pt="2">
+                  <Text variant="body-small">
+                    Note: this card is not part of the default Notifications
+                    Setting and was added to be able to try out the Notification
+                    system for this Demo site.
+                  </Text>
+                </Box>
+              </CardBody>
+            </Card>
           </Grid.Item>
         )}
       </Grid.Root>
