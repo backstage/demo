@@ -1,5 +1,5 @@
 import { FrontendFeature, PageBlueprint } from '@backstage/frontend-plugin-api';
-import { ProxiedSignInPage } from '@backstage/core-components';
+import { ProxiedSignInPage } from '@backstage/plugin-auth-react';
 import {
   SignInPageBlueprint,
   ThemeBlueprint,
